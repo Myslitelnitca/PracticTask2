@@ -1,0 +1,160 @@
+// Prisma Schema для приложения "Планирование расписания транспорта"
+// База данных: SQLite
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// Примечание: SQLite не поддерживает enum, поэтому используем String
+// Возможные значения для ролей: "ADMIN", "DRIVER", "PASSENGER"
+// Возможные значения для статуса транспорта: "WORKING", "REPAIR", "UNAVAILABLE"
+// Возможные значения для дней недели: "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"
+
+// Пользователь
+model User {
+  id        Int      @id @default(autoincrement())
+  email     String   @unique
+  password  String   // Хешированный пароль
+  role      String   @default("PASSENGER") // ADMIN, DRIVER, PASSENGER
+  firstName String?
+  lastName  String?
+  phone     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Связи
+  driverProfile Driver? @relation("UserDriver")
+  tripHistory   TripHistory[]
+
+  @@map("users")
+}
+
+// Профиль водителя
+model Driver {
+  id            Int      @id @default(autoincrement())
+  userId        Int      @unique
+  licenseNumber String   @unique
+  hireDate      DateTime @default(now())
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Связи
+  user        User        @relation("UserDriver", fields: [userId], references: [id], onDelete: Cascade)
+  routes      Route[]     // Маршруты, назначенные водителю
+  schedules   Schedule[]  // Расписания с водителем
+  tripHistory TripHistory[]
+
+  @@map("drivers")
+}
+
+// Транспорт
+model Transport {
+  id          Int             @id @default(autoincrement())
+  type        String          // Тип транспорта (автобус, троллейбус, трамвай)
+  number      String          @unique // Номер транспорта
+  capacity    Int             // Вместимость
+  status      String          @default("WORKING") // WORKING, REPAIR, UNAVAILABLE
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  // Связи
+  routes      Route[]
+  schedules   Schedule[]
+  tripHistory TripHistory[]
+
+  @@map("transport")
+}
+
+// Маршрут
+model Route {
+  id              Int      @id @default(autoincrement())
+  name            String   // Название маршрута
+  startStop       String   // Начальная остановка
+  endStop         String   // Конечная остановка
+  intermediateStops String? // Промежуточные точки (JSON строка)
+  distance        Float    // Расстояние в км
+  duration        Int      // Время в пути в минутах
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Связи
+  transportId    Int?
+  driverId       Int?
+  transport      Transport? @relation(fields: [transportId], references: [id])
+  driver         Driver?    @relation(fields: [driverId], references: [id])
+  schedules      Schedule[]
+  tripHistory    TripHistory[]
+
+  @@map("routes")
+}
+
+// Расписание рейсов
+model Schedule {
+  id            Int       @id @default(autoincrement())
+  routeId       Int
+  departureTime String    // Время отправления (HH:mm)
+  interval      Int?      // Интервал в минутах (для регулярных рейсов)
+  daysOfWeek    String    // Дни недели (JSON массив: ["MONDAY", "TUESDAY", ...])
+  isRegular     Boolean   @default(true) // Регулярный или разовый рейс
+  specificDate  DateTime? // Для нестандартных рейсов
+  isActive      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Связи
+  route         Route     @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  transportId   Int?
+  driverId      Int?
+  transport     Transport? @relation(fields: [transportId], references: [id])
+  driver        Driver?    @relation(fields: [driverId], references: [id])
+  tripHistory   TripHistory[]
+
+  @@map("schedules")
+}
+
+// История выполнения рейсов
+model TripHistory {
+  id              Int       @id @default(autoincrement())
+  scheduleId      Int
+  routeId         Int
+  transportId     Int?
+  driverId        Int?
+  passengerId     Int?
+  plannedDeparture DateTime // Планируемое время отправления
+  actualDeparture  DateTime? // Фактическое время отправления
+  actualArrival    DateTime? // Фактическое время прибытия
+  passengersCount  Int       @default(0) // Количество пассажиров
+  status          String    @default("PLANNED") // PLANNED, IN_PROGRESS, COMPLETED, CANCELLED
+  notes           String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  // Связи
+  schedule        Schedule  @relation(fields: [scheduleId], references: [id])
+  route           Route     @relation(fields: [routeId], references: [id])
+  transport       Transport? @relation(fields: [transportId], references: [id])
+  driver          Driver?    @relation(fields: [driverId], references: [id])
+  passenger       User?      @relation(fields: [passengerId], references: [id])
+
+  @@map("trip_history")
+}
+
+// История изменений расписания (для отчётов)
+model ScheduleHistory {
+  id          Int      @id @default(autoincrement())
+  scheduleId  Int
+  action      String   // CREATE, UPDATE, DELETE
+  oldData     String?  // JSON с предыдущими данными
+  newData     String?  // JSON с новыми данными
+  changedBy   Int      // ID пользователя, который внес изменения
+  createdAt   DateTime @default(now())
+
+  @@map("schedule_history")
+}
+
